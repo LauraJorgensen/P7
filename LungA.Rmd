@@ -745,6 +745,11 @@ g2 <- ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
 g2
 
 ggsave(filename = "Output/KLNMF_normalizedresiduals_Lung_A.pdf", plot = g2, width = 7, height = 6)
+
+pct_inside <- mean(abs(df_plot$norm_res) <= 2) * 100
+
+pct_inside
+
 ```
 
 
