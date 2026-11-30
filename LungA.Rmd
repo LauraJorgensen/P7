@@ -680,7 +680,7 @@ curve_df <- data.frame(
   lower    = -2 * sqrt(x_grid)
 )
 
-ggplot(df_raw, aes(x = mean_est, y = raw_res)) +
+g1 <- ggplot(df_raw, aes(x = mean_est, y = raw_res)) +
   geom_point(color = "black", size = 1.5, alpha = 0.85) +
   geom_line(data = curve_df, aes(x = mean_est, y = upper),
             color = "#0072B2", linewidth = 1.1) +
@@ -692,7 +692,6 @@ ggplot(df_raw, aes(x = mean_est, y = raw_res)) +
   ) +
   scale_y_continuous(breaks = c(-100, -50, 0, 50, 100)) +
   labs(
-    title = "KL-NMF",
     x = "Estimated mean",
     y = "Raw residuals"
   ) +
@@ -704,6 +703,8 @@ ggplot(df_raw, aes(x = mean_est, y = raw_res)) +
     axis.title.y = element_text(margin = margin(r = 8))
   )
 
+g1
+ggsave(filename = "Output/KLNMF_residuals_Lung_A.pdf", plot = g1, width = 7, height = 6)
 
 # Normalized residuals
 norm_res <- res / sqrt(WH)
@@ -718,7 +719,7 @@ df_plot <- subset(df_plot, mean_est > 0)
 probs <- pnorm(c(-2, 2))
 obs_q <- as.numeric(quantile(df_plot$norm_res, probs = probs, na.rm = TRUE))
 
-ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
+g2 <- ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
   geom_vline(xintercept = obs_q, color = "grey30", linewidth = 1.0) +
   geom_vline(xintercept = c(-2, 2), color = "#0072B2", linewidth = 1.1) +
   geom_point(color = "black", size = 1.5, alpha = 0.85) +
@@ -731,7 +732,6 @@ ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
     labels = c("10", "100", "10000")
   ) +
   labs(
-    title = "KL-NMF",
     x = "Normalised residuals",
     y = "Estimated mean"
   ) +
@@ -742,7 +742,9 @@ ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
     axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
     axis.title.y = element_text(margin = margin(r = 8))
   )
-```
+g2
 
+ggsave(filename = "Output/KLNMF_normalizedresiduals_Lung_A.pdf", plot = g2, width = 7, height = 6)
+```
 
 
