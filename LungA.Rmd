@@ -658,6 +658,91 @@ knitr::kable(oversigt,
 
 ```
 
+# Residual analysis
+
+```{r}
+
+WH  <- fit$W %*% fit$H
+res <- V - WH
+
+# Plot of residuals
+df_raw <- data.frame(
+  mean_est = as.vector(WH),
+  raw_res  = as.vector(res)
+)
+
+df_raw <- subset(df_raw, mean_est > 0 & is.finite(raw_res))
+
+x_grid <- 10^seq(log10(min(df_raw$mean_est)), log10(max(df_raw$mean_est)), length.out = 200)
+curve_df <- data.frame(
+  mean_est = x_grid,
+  upper    =  2 * sqrt(x_grid),
+  lower    = -2 * sqrt(x_grid)
+)
+
+ggplot(df_raw, aes(x = mean_est, y = raw_res)) +
+  geom_point(color = "black", size = 1.5, alpha = 0.85) +
+  geom_line(data = curve_df, aes(x = mean_est, y = upper),
+            color = "#0072B2", linewidth = 1.1) +
+  geom_line(data = curve_df, aes(x = mean_est, y = lower),
+            color = "#0072B2", linewidth = 1.1) +
+  scale_x_log10(
+    breaks = c(1, 10, 100, 1000, 10000),
+    labels = c("1", "10", "100", "1000", "10000")
+  ) +
+  scale_y_continuous(breaks = c(-100, -50, 0, 50, 100)) +
+  labs(
+    title = "KL-NMF",
+    x = "Estimated mean",
+    y = "Raw residuals"
+  ) +
+  theme_gray(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8))
+  )
+
+
+# Normalized residuals
+norm_res <- res / sqrt(WH)
+
+df_plot <- data.frame(
+  norm_res = as.vector(norm_res),
+  mean_est = as.vector(WH)
+)
+
+df_plot <- subset(df_plot, mean_est > 0)
+
+probs <- pnorm(c(-2, 2))
+obs_q <- as.numeric(quantile(df_plot$norm_res, probs = probs, na.rm = TRUE))
+
+ggplot(df_plot, aes(x = norm_res, y = mean_est)) +
+  geom_vline(xintercept = obs_q, color = "grey30", linewidth = 1.0) +
+  geom_vline(xintercept = c(-2, 2), color = "#0072B2", linewidth = 1.1) +
+  geom_point(color = "black", size = 1.5, alpha = 0.85) +
+  scale_x_continuous(
+    breaks = c(-5.0, -2.5, 0.0, 2.5, 5.0),
+    labels = c("-5.0", "-2.5", "0.0", "2.5", "5.0")
+  ) +
+  scale_y_log10(
+    breaks = c(10, 100, 10000),
+    labels = c("10", "100", "10000")
+  ) +
+  labs(
+    title = "KL-NMF",
+    x = "Normalised residuals",
+    y = "Estimated mean"
+  ) +
+  theme_gray(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8))
+  )
+```
 
 
 
