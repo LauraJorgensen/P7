@@ -481,7 +481,7 @@ ggsave(filename = "Output/MinVolKLNMF_signatures_Lung_A.pdf", plot = g1, width =
 
 ```{r, warning = F, message = F}
 
-COSMIC <- read_tsv("Data/COSMIC_v3.2_SBS_GRCh37.tsv")
+COSMIC <- read_tsv("Data/COSMIC_v3.6_SBS_GRCh37.txt")
 
 COSMIC_matrix <- COSMIC %>%
   column_to_rownames(var = colnames(COSMIC)[1])
