@@ -509,10 +509,10 @@ X_sorted <- X[ord, , drop = FALSE]
 
 ```
 
-```{r, warning = F, fig.width = 7, fig.height = 7, fig.align = "center"}
+```{r, warning = F, fig.width = 7, fig.height = 5, fig.align = "center"}
 
 # 1. Vælg de COSMIC-signaturer du vil plotte
-valgte_sigs <- c("SBS4", "SBS18", "SBS5", "SBS2", "SBS3", "SBS6", "SBS40", "SBS1", "SBS8", "SBS13") # Ret til dine ønskede signaturer
+valgte_sigs <- c("SBS1", "SBS2", "SBS4", "SBS5", "SBS13", "SBS40a", "SBS40b") # Ret til dine ønskede signaturer
 P_cosmic <- X[, valgte_sigs, drop = FALSE]
 
 # 2. Sikr at rækkefølgen på rækkerne matcher dine mutationstyper (16 af hver i rækkefølge)
@@ -603,7 +603,7 @@ g_cosmic <- ggplot(data2, aes(x = m, y = max)) +
 
 g_cosmic
 
-ggsave(filename = "Output/COSMIC_signatures.pdf", plot = g_cosmic, width = 7, height = 7)
+ggsave(filename = "Output/COSMIC_signatures.pdf", plot = g_cosmic, width = 7, height = 5)
 
 
 ```
