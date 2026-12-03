@@ -88,28 +88,35 @@ V <- as.matrix(V_raw[, order(colSums(V_raw)), drop = F])
 
 ## Model selection ($k$)
 
-```{r, warning = F, fig.width = 4, fig.height = 3, fig.align = "center"}
+```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
 
-# testk <- k.choice(trials = 5:15, seed = 1, V = V)
-# 
-# # testk$bicall
-# 
-# df <- data.frame(k = as.integer(names(testk$bicall)), bic = as.numeric(testk$bicall))
-# 
-# g0 <- ggplot(df, aes(x = k, y = bic)) +
-#   geom_line(linewidth = 0.5, colour = "dodgerblue4") +
-#   geom_point(size = 1.5) +
-#   geom_point(data = df[df$k == testk$k, ], size = 4, shape = 1, colour = "black") +
-#   scale_x_continuous(breaks = df$k) +
-#   labs(
-#     x = expression("Number of signatures," ~ italic(k)),
-#     y = "Bayesian Information Criterion (BIC)"
-#   ) +
-#   theme_bw(base_size = 10) +
-#   theme(panel.grid.minor = element_blank())
-# 
-# g0
-# 
+testk <- k.choice(trials = 4:15, seed = 1:5, V = V)
+
+# testk$bicall
+
+df <- data.frame(k = as.integer(names(testk$bicall)), bic = as.numeric(testk$bicall))
+
+g0 <- ggplot(df, aes(x = k, y = bic)) +
+  geom_line(linewidth = 1.1, colour = "#0072B2") +
+  geom_point(size = 1.5) +
+  geom_point(data = df[df$k == testk$k, ], size = 4, shape = 1, colour = "black")  + 
+  scale_x_continuous(breaks = df$k) +  
+  labs(
+    x = expression("Number of signatures," ~ italic(k)),
+    y = "Bayesian Information Criterion (BIC)"
+  ) +
+  theme_gray(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8))
+  )
+
+g0
+ggsave(filename = "Output/BIC_Lung_A.pdf", plot = g0, width = 7, height = 6)
+
+
 # # The model with the smallest BIC is indicated.
 ```
 
