@@ -353,10 +353,31 @@ ggsave(filename = "Output/SFS_exposures_Lung_A.pdf", plot = g2, width = 7, heigh
 ## Regularization parameter ($\lambda$)
 
 ```{r}
+lambda_tilde_grid <- tuning_lambda(V, k, grid = 10^seq(-10, 0.3, length.out = 30), seed = 1:5, delta = 1)
 
-# lambda_tilde <- tuning_lambda(V, k, grid = c(0.0000001, 0.001, 0.005, 0.006, 0.007, 0.008, 0.009, 0.01), seed = 1:2, delta = 0.1)
-# 
-# lambda_tilde$table
+lambda_tilde_grid$table
+
+df <- data.frame(lambda_tilde = as.numeric(lambda_tilde_grid$table$lambda_tilde), divergence = as.numeric(lambda_tilde_grid$table$gkl))
+
+g0 <- ggplot(df, aes(x = lambda_tilde, y = divergence)) +
+  geom_line(linewidth = 1.1, colour = "#0072B2") +
+  geom_point(data = df[25, ], size = 4, shape = 1, colour = "black") +
+  geom_point(size = 1.5) +
+  scale_x_log10(breaks = scales::breaks_log(n = 7)) +  
+  labs(
+    x = expression(tilde(lambda)),
+    y = "Generalized KL-divergence"
+  ) +
+  theme_gray(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8))
+  )
+
+g0
+ggsave(filename = "Output/tune_lambda_Lung_A.pdf", plot = g0, width = 7, height = 6)
 
 ```
 
