@@ -12,7 +12,7 @@ output:
 ---
 
 ```{r setup, include=F, message=F}
-
+knitr::opts_chunk$set(echo = FALSE)
 library(tidyverse)
 library(Matrix)
 library(ggplot2)
@@ -52,9 +52,9 @@ equal_breaks <- function(n = 3, s = 0.05, ...){
 
 seed <- 1:5
 tol <- 1e-8
-maxiter <- 1000
+maxiter <- 100000
 k <- 9
-lambda_tilde <- 0.005
+lambda_tilde <- 0.03343012
 delta <- 1
 
 params <- data.frame(
@@ -87,10 +87,13 @@ V <- as.matrix(V_raw[, order(colSums(V_raw)), drop = F])
 # KL-NMF
 
 ## Model selection ($k$)
+To select k, we use the Bayesian Information Criterion (BIC), which adds a penalty for model complexity and thus balances fit against model simplicity. The BIC is given by
+$$BIC=p \log(t)-2\ell (W,H,V)\equiv p \log(t)+2D(V \mid WH),$$
+where $p$ is the number of parameters, $t$ is number of observations and $-\ell(W,H,V)$ is given in \reff{log-likelihood} and equals $D(V \mid WH)$ up to an additive constant \cite{laursen2024flexible}. The selected $k$ is the one that minimizes the BIC. With $n = 24$ patients and $m = 96$ mutation types, we obtain $t = 24 \cdot 96 = 2304$ and $p=96k+24k-k=119k$ free parameters. We compute the BIC for $k = 4, \dots, 15$.
 
 ```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
 
-testk <- k.choice(trials = 4:15, seed = 1:5, V = V)
+testk <- k.choice(trials = 4:15, seed = seed, V = V)
 
 # testk$bicall
 
@@ -99,8 +102,8 @@ df <- data.frame(k = as.integer(names(testk$bicall)), bic = as.numeric(testk$bic
 g0 <- ggplot(df, aes(x = k, y = bic)) +
   geom_line(linewidth = 1.1, colour = "#0072B2") +
   geom_point(size = 1.5) +
-  geom_point(data = df[df$k == testk$k, ], size = 4, shape = 1, colour = "black")  + 
-  scale_x_continuous(breaks = df$k) +  
+  geom_point(data = df[df$k == testk$k, ], size = 4, shape = 1, colour = "black")  +
+  scale_x_continuous(breaks = df$k) +
   labs(
     x = expression("Number of signatures," ~ italic(k)),
     y = "Bayesian Information Criterion (BIC)"
@@ -117,10 +120,14 @@ g0
 ggsave(filename = "Output/BIC_Lung_A.pdf", plot = g0, width = 7, height = 6)
 
 
-# # The model with the smallest BIC is indicated.
+# The model with the smallest BIC is indicated.
 ```
 
+The BIC attains its minimum at $k=9$, and we therefore use nine signatures in the following analyses. 
+
 ## Fit
+
+We then use NMF to extract the signatures.
 
 ```{r}
 
@@ -146,8 +153,7 @@ sig_levels <- levels(data2$time)
 ylim_df <- data2 %>%
   group_by(time) %>%
   summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
-  mutate(ytop  = ymax * 1.05,
-         label = paste("Signature", time))
+  mutate(ytop  = ymax * 1.05, label = paste("Signature", time))
 
 grid_df <- ylim_df %>%
   rowwise() %>%
@@ -163,9 +169,7 @@ panel_df <- expand.grid(sub  = factor(names(sub_cols), levels = names(sub_cols))
 
 label_df <- ylim_df %>%
   mutate(sub = factor("T > G", levels = names(sub_cols)),
-         m   = levels(data2$m)[length(levels(data2$m))])
-
-
+         m = levels(data2$m)[length(levels(data2$m))])
 
 
 g1 <- ggplot(data2, aes(x = m, y = max)) +
@@ -175,9 +179,9 @@ g1 <- ggplot(data2, aes(x = m, y = max)) +
   scale_fill_manual(values = bg_cols_gray) +
   geom_hline(data = grid_df, aes(yintercept = yb),
              colour = "grey75", linewidth = 0.2) +
-  new_scale_fill() +                                   # <- ny fill-skala til søjlerne
-  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) +   # <- fill efter mutationstype
-  scale_fill_manual(values = sub_cols) +               # <- søjlefarverne
+  new_scale_fill() +                                   
+  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) +   
+  scale_fill_manual(values = sub_cols) +              
   geom_text(data = label_df, inherit.aes = FALSE,
             aes(x = m, y = ytop, label = label),
             hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
@@ -207,122 +211,18 @@ ggsave("Output/NMF_signatures_Lung_A.pdf", plot = g1, width = 7, height = 6)
 
 ```
 
-## SFS
+```{r, fig.width = 7, fig.height = 3, fig.align = "center"}
+E <- fit$H[1:k, ]
+E <- sweep(E, 2, colSums(E), "/") 
 
-```{r, warning = F}
-
-dev1 = sampleSFS(P = fit$W, E = fit$H, maxIter = 10^5, beta = 0.5, check = 1000)
-
-prob.min = dev1$Pminimum
-prob.max = dev1$Pmaximum
-
-sig = rep(c(1:k), dev1$totalIter)
-mut <- c("C > A","C > G","C > T","T > A","T > C","T > G")
-sub = rep(mut, each = 16)
-
-dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), sub = sub, S = t(prob.min))
-datmin = reshape(dat1, varying = colnames(dat1)[-c(1,2)], direction = "long", v.names = "min")
-
-dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), S = t(prob.max))
-datmax = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
-
-data2 = merge(datmin, datmax, by = c("m", "time", "id"))
-data2$time <- factor(data2$time)
-
-data2$sub  <- factor(data2$sub, levels = names(sub_cols))
-sig_levels <- levels(data2$time)
-
-
-```
-
-
-```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
-
-### Mutational signatures
-
-ylim_df <- data2 %>%
-  group_by(time) %>%
-  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
-  mutate(ytop  = ymax * 1.05,
-         label = paste("Signature", time))
-
-grid_df <- ylim_df %>%
-  rowwise() %>%
-  mutate(yb = list({
-    rng <- c(-0.05 * ymax, 1.05 * ymax)
-    equal_breaks(n = 3, s = 0.2)(rng)
-  })) %>%
-  tidyr::unnest(yb) %>%
-  ungroup()
-
-panel_df <- expand.grid(sub  = factor(names(sub_cols), levels = names(sub_cols)),
-                        time = factor(sig_levels, levels = sig_levels))
-
-label_df <- ylim_df %>%
-  mutate(sub = factor("T > G", levels = names(sub_cols)),
-         m   = levels(data2$m)[length(levels(data2$m))])
-
-g1 <- ggplot(data2, aes(x = m, y = min)) +
-  geom_rect(data = panel_df, inherit.aes = FALSE,
-            aes(fill = sub),
-            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
-  scale_fill_manual(values = bg_cols) +
-  geom_hline(data = grid_df, aes(yintercept = yb),
-             colour = "grey75", linewidth = 0.2) +
-  geom_bar(aes(x = m, y = max), stat = "identity", width = 0.5, fill = "dodgerblue4") +
-  geom_bar(stat = "identity", width = 0.5, fill = "grey70") +
-  geom_text(data = label_df, inherit.aes = FALSE,
-            aes(x = m, y = ytop, label = label),
-            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
-  facet_grid(rows = vars(time), cols = vars(sub),
-             scales = "free", switch = "x") +
-  theme_bw() +
-  theme(text = element_text(size = 10),
-        axis.text.x = element_blank(),
-        axis.text.y = element_text(size = 8),
-        axis.ticks = element_blank(),
-        legend.position = "none",
-        panel.grid = element_blank(),   
-        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
-        panel.spacing.x = unit(0, "line"),
-        panel.spacing.y = unit(0.4, "line"),
-        strip.background = element_blank(),
-        strip.text.y = element_blank(),
-        strip.placement = "outside",
-        strip.text.x = element_text(size = 10, face = "bold")) +
-  ylab("Probability") + xlab("Mutation types") +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
-                     breaks = equal_breaks(n = 3, s = 0.2),
-                     expand = c(0.05, 0))
-g1
-
-ggsave(filename = "Output/SFS_signatures_Lung_A.pdf", plot = g1, width = 7, height = 6)
-
-```
-
-
-
-
-```{r, fig.width = 7, fig.height = 3.3, fig.align = "center"}
-
-### Normalized Exposures
-
-## equivalent to signature plot
-prob.min = dev1$Eminimum%*%diag(1/colSums(dev1$E_lastCheckResults[1:k,]))
-prob.max = dev1$Emaximum%*%diag(1/colSums(dev1$E_lastCheckResults[1:k,]))
-dat1 = data.frame(m = factor(colSums(V), levels=unique(colSums(V))), S = t(prob.min))
-datmin = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "min")
-dat1 = data.frame(m = factor(colSums(V), levels=unique(colSums(V))),S = t(prob.max))
-datmax = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
-
-dat2 = merge(datmin,datmax, by = c("m","time","id"))
+dat1 = data.frame(m = factor(colSums(V), levels = unique(colSums(V))), S = t(E))
+dat2 = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
 dat2$time = factor(dat2$time)
 
-g2 = ggplot(dat2, aes(x = m, y = min)) +
+g2 = ggplot(dat2, aes(x = m, y = max)) +
   geom_hline(yintercept = c(0, 0.5),
              colour = "grey75", linewidth = 0.2) +
   geom_bar(aes(x = m, y = max), stat = "identity", width = 0.4, fill = "dodgerblue4") +
-  geom_bar(stat = "identity", width = 0.4, fill = "grey70") +
   facet_grid(cols = vars(time),
              labeller = labeller(time = function(x) paste("Signature", x))) +
   theme_bw() +
@@ -343,357 +243,21 @@ g2 = ggplot(dat2, aes(x = m, y = min)) +
 
 g2
 
-ggsave(filename = "Output/SFS_exposures_Lung_A.pdf", plot = g2, width = 7, height = 3.3)
+ggsave("Output/NMF_exposures_Lung_A.pdf", plot = g2, width = 7, height = 3)
 
 ```
 
 
-# Min-Vol KL-NMF
+## Residual analysis
 
-## Regularization parameter ($\lambda$)
-
-```{r}
-lambda_tilde_grid <- tuning_lambda(V, k, grid = 10^seq(-10, 0.3, length.out = 30), seed = 1:5, delta = 1)
-
-lambda_tilde_grid$table
-
-df <- data.frame(lambda_tilde = as.numeric(lambda_tilde_grid$table$lambda_tilde), divergence = as.numeric(lambda_tilde_grid$table$gkl))
-
-g0 <- ggplot(df, aes(x = lambda_tilde, y = divergence)) +
-  geom_line(linewidth = 1.1, colour = "#0072B2") +
-  geom_point(data = df[25, ], size = 4, shape = 1, colour = "black") +
-  geom_point(size = 1.5) +
-  scale_x_log10(breaks = scales::breaks_log(n = 7)) +  
-  labs(
-    x = expression(tilde(lambda)),
-    y = "Generalized KL-divergence"
-  ) +
-  theme_gray(base_size = 14) +
-  theme(
-    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
-    panel.grid.minor = element_blank(),
-    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
-    axis.title.y = element_text(margin = margin(r = 8))
-  )
-
-g0
-ggsave(filename = "Output/tune_lambda_Lung_A.pdf", plot = g0, width = 7, height = 6)
-
-```
-
-## Fit
-
-```{r}
-
-fit_min <- MINVOLNMF(V, k = k, seed = seed, tol = tol, maxiter = maxiter, lambda_tilde = lambda_tilde, delta = delta)
-
-```
-
-
-```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
-
-P <- fit_min$W
-k <- ncol(P)
-
-mut <- c("C > A","C > G","C > T","T > A","T > C","T > G")
-sub = rep(mut, each = 16)
-
-dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), sub = sub, S = P)
-data2 = reshape(dat1, varying = colnames(dat1)[-c(1,2)], direction = "long", v.names = "max")
-data2$time <- factor(data2$time)
-
-data2$sub  <- factor(data2$sub, levels = names(sub_cols))
-sig_levels <- levels(data2$time)
-
-ylim_df <- data2 %>%
-  group_by(time) %>%
-  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
-  mutate(ytop  = ymax * 1.05,
-         label = paste("Signature", time))
-
-grid_df <- ylim_df %>%
-  rowwise() %>%
-  mutate(yb = list({
-    rng <- c(-0.05 * ymax, 1.05 * ymax)
-    equal_breaks(n = 3, s = 0.2)(rng)
-  })) %>%
-  tidyr::unnest(yb) %>%
-  ungroup()
-
-panel_df <- expand.grid(sub  = factor(names(sub_cols), levels = names(sub_cols)),
-                        time = factor(sig_levels, levels = sig_levels))
-
-label_df <- ylim_df %>%
-  mutate(sub = factor("T > G", levels = names(sub_cols)),
-         m   = levels(data2$m)[length(levels(data2$m))])
-
-
-
-
-g1 <- ggplot(data2, aes(x = m, y = max)) +
-  geom_rect(data = panel_df, inherit.aes = FALSE,
-            aes(fill = sub),
-            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
-  scale_fill_manual(values = bg_cols_gray) +
-  geom_hline(data = grid_df, aes(yintercept = yb),
-             colour = "grey75", linewidth = 0.2) +
-  new_scale_fill() +                                   # <- ny fill-skala til søjlerne
-  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) +   # <- fill efter mutationstype
-  scale_fill_manual(values = sub_cols) +               # <- søjlefarverne
-  geom_text(data = label_df, inherit.aes = FALSE,
-            aes(x = m, y = ytop, label = label),
-            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
-  facet_grid(rows = vars(time), cols = vars(sub),
-             scales = "free", switch = "x") +
-  theme_bw() +
-  theme(text = element_text(size = 10),
-        axis.text.x = element_blank(),
-        axis.text.y = element_text(size = 8),
-        axis.ticks = element_blank(),
-        legend.position = "none",
-        panel.grid = element_blank(),
-        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
-        panel.spacing.x = unit(0, "line"),
-        panel.spacing.y = unit(0.4, "line"),
-        strip.background = element_blank(),
-        strip.text.y = element_blank(),
-        strip.placement = "outside",
-        strip.text.x = element_text(size = 10, face = "bold")) +
-  ylab("Probability") + xlab("Mutation types") +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
-                     breaks = equal_breaks(n = 3, s = 0.2),
-                     expand = c(0.05, 0))
-g1
-
-ggsave(filename = "Output/MinVolKLNMF_signatures_Lung_A.pdf", plot = g1, width = 7, height = 6)
-
-```
-
-```{r, fig.width = 7, fig.height = 3, fig.align = "center"}
-# exposiures
-# ## NMF-løsning (ingen SFS)
-# E <- fit_min$H[1:k, ]
-# E <- sweep(E, 2, colSums(E), "/")   # hvis fit$H allerede er normaliseret, gør den ingenting
-# 
-# dat1 = data.frame(m = factor(colSums(V), levels = unique(colSums(V))), S = t(E))
-# dat2 = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
-# dat2$time = factor(dat2$time)
-# 
-# g2 = ggplot(dat2, aes(x = m, y = max)) +
-#   geom_hline(yintercept = c(0, 0.5),
-#              colour = "grey75", linewidth = 0.2) +
-#   geom_bar(stat = "identity", width = 0.8, fill = "dodgerblue4") +
-#   facet_grid(cols = vars(time),
-#              labeller = labeller(time = function(x) paste("Signature", x))) +
-#   theme_bw() +
-#   theme(text = element_text(size = 10),
-#         axis.text.x = element_text(angle = 0, size = 8, hjust = 0.5),
-#         axis.text.y = element_blank(),
-#         axis.ticks.y = element_blank(),
-#         legend.position = "none",
-#         panel.grid = element_blank(),
-#         panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
-#         strip.background = element_blank(),
-#         strip.text.x = element_text(size = 9, face = "bold")) +
-#   ylab("Probability") + xlab("Patients") +
-#   scale_y_continuous(labels = scales::percent_format(accuracy = 1),
-#                      breaks = c(0, 0.5)) +
-#   coord_flip()
-# 
-# g2
-
-```
-
-
-# COSMIC data
-
-```{r, warning = F, message = F}
-
-COSMIC <- read_tsv("Data/COSMIC_v3.6_SBS_GRCh37.txt")
-
-COSMIC_matrix <- COSMIC %>%
-  column_to_rownames(var = colnames(COSMIC)[1])
-
-X <- as.matrix(COSMIC_matrix)
-
-rn <- rownames(X)
-
-# Udtræk substitutionen (fx "C>A") og 5'/3'-baserne
-sub_type <- gsub(".*\\[(.*)\\].*", "\\1", rn)
-left_base  <- substr(rn, 1, 1)
-right_base <- substr(rn, nchar(rn), nchar(rn))
-
-# Ønsket rækkefølge af substitutioner og baser
-sub_order  <- c("C>A", "C>G", "C>T", "T>A", "T>C", "T>G")
-base_order <- c("A", "C", "G", "T")
-
-ord <- order(
-  match(sub_type, sub_order),
-  match(left_base, base_order),
-  match(right_base, base_order)
-)
-
-X_sorted <- X[ord, , drop = FALSE]
-
-```
-
-```{r, warning = F, fig.width = 7, fig.height = 5, fig.align = "center"}
-
-# 1. Vælg de COSMIC-signaturer du vil plotte
-valgte_sigs <- c("SBS1", "SBS2", "SBS4", "SBS5", "SBS13", "SBS40a", "SBS40b") # Ret til dine ønskede signaturer
-P_cosmic <- X[, valgte_sigs, drop = FALSE]
-
-# 2. Sikr at rækkefølgen på rækkerne matcher dine mutationstyper (16 af hver i rækkefølge)
-# Udtrækker f.eks. "C>A" fra "A[C>A]A" og laver mellemrum ("C > A") så det matcher din kode
-raw_sub <- gsub(".*\\[(.*)\\].*", "\\1", rownames(P_cosmic))
-formatted_sub <- gsub(">", " > ", raw_sub)
-
-# Sorter data så det følger rækkefølgen i names(sub_cols) (C > A, C > G, osv.)
-ord <- order(factor(formatted_sub, levels = names(sub_cols)), rownames(P_cosmic))
-P_cosmic <- P_cosmic[ord, , drop = FALSE]
-formatted_sub <- formatted_sub[ord]
-
-# 3. Klargør data til ggplot (bevarer de rigtige SBS-navne)
-data2 <- as.data.frame(P_cosmic) %>%
-  mutate(
-    m = factor(rownames(P_cosmic), levels = unique(rownames(P_cosmic))),
-    sub = factor(formatted_sub, levels = names(sub_cols))
-  ) %>%
-  pivot_longer(
-    cols = all_of(valgte_sigs),
-    names_to = "sig",
-    values_to = "max"
-  ) %>%
-  mutate(sig = factor(sig, levels = valgte_sigs))
-
-# 4. Hjælpe-dataframes til y-aksen, gitterlinjer, baggrund og labels
-ylim_df <- data2 %>%
-  group_by(sig) %>%
-  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
-  mutate(
-    ytop  = ymax * 1.05,
-    label = as.character(sig) # Viser nu "SBS1", "SBS2" osv. i stedet for "Signature 1"
-  )
-
-grid_df <- ylim_df %>%
-  rowwise() %>%
-  mutate(yb = list({
-    rng <- c(-0.05 * ymax, 1.05 * ymax)
-    equal_breaks(n = 3, s = 0.2)(rng)
-  })) %>%
-  tidyr::unnest(yb) %>%
-  ungroup()
-
-panel_df <- expand.grid(
-  sub = factor(names(sub_cols), levels = names(sub_cols)),
-  sig = factor(valgte_sigs, levels = valgte_sigs)
-)
-
-label_df <- ylim_df %>%
-  mutate(
-    sub = factor("T > G", levels = names(sub_cols)),
-    m   = levels(data2$m)[length(levels(data2$m))]
-  )
-
-g_cosmic <- ggplot(data2, aes(x = m, y = max)) +
-  geom_rect(data = panel_df, inherit.aes = FALSE,
-            aes(fill = sub),
-            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
-  scale_fill_manual(values = bg_cols_gray) +
-  geom_hline(data = grid_df, aes(yintercept = yb),
-             colour = "grey75", linewidth = 0.2) +
-  new_scale_fill() +                                          # <- ny fill-skala til søjlerne
-  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) + # <- fill efter mutationstype
-  scale_fill_manual(values = sub_cols) +                      # <- søjlefarverne
-  geom_text(data = label_df, inherit.aes = FALSE,
-            aes(x = m, y = ytop, label = label),
-            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
-  facet_grid(rows = vars(sig), cols = vars(sub),
-             scales = "free", switch = "x") +
-  theme_bw() +
-  theme(text = element_text(size = 10),
-        axis.text.x = element_blank(),
-        axis.text.y = element_text(size = 8),
-        axis.ticks = element_blank(),
-        legend.position = "none",
-        panel.grid = element_blank(),
-        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
-        panel.spacing.x = unit(0, "line"),
-        panel.spacing.y = unit(0.4, "line"),
-        strip.background = element_blank(),
-        strip.text.y = element_blank(),
-        strip.placement = "outside",
-        strip.text.x = element_text(size = 10, face = "bold")) +
-  ylab("Probability") + xlab("Mutation types") +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
-                     breaks = equal_breaks(n = 3, s = 0.2),
-                     expand = c(0.05, 0))
-
-g_cosmic
-
-ggsave(filename = "Output/COSMIC_signatures.pdf", plot = g_cosmic, width = 7, height = 5)
-
-
-```
-
-## Match with signatures from COSMIC
-
-### KL-NMF
-
-```{r}
-
-W <- fit$W
-
-match_nmf <- signature.match(X_sorted,W)
-
-oversigt <- data.frame(
-  signature = seq_along(match_nmf$best_match),
-  matches  = sapply(match_nmf$above_tol, function(d) {
-    if (is.null(d)) return(NA_character_)
-    d <- d[order(-d$cosine_sim), ]
-    paste0(d$cosmic_name, " (", round(d$cosine_sim, 3), ")", collapse = ", ")
-  })
-)
-
-knitr::kable(oversigt,
-             row.names = FALSE,
-             col.names = c("Signature", "COSMIC matches (cosine similarity)"),
-             align = c("c", "l"))
-
-```
-
-### Min-Vol KL-NMF
-
-```{r}
-
-W <- fit_min$W
-
-match_minnmf <- signature.match(X_sorted,W)
-
-oversigt <- data.frame(
-  signature = seq_along(match_minnmf$best_match),
-  matches  = sapply(match_minnmf$above_tol, function(d) {
-    if (is.null(d)) return(NA_character_)
-    d <- d[order(-d$cosine_sim), ]
-    paste0(d$cosmic_name, " (", round(d$cosine_sim, 3), ")", collapse = ", ")
-  })
-)
-
-knitr::kable(oversigt,
-             row.names = FALSE,
-             col.names = c("Signature", "COSMIC matches (cosine similarity)"),
-             align = c("c", "l"))
-
-```
-
-# Residual analysis
+We check the residuals by blotting the raw residuals and also the normalized residuals against the expected mean $(WH)_{i,j}$.
 
 ```{r}
 
 WH  <- fit$W %*% fit$H
 res <- V - WH
 
-# Plot of residuals
+# Raw residuals
 df_raw <- data.frame(
   mean_est = as.vector(WH),
   raw_res  = as.vector(res)
@@ -778,6 +342,613 @@ pct_inside <- mean(abs(df_plot$norm_res) <= 2) * 100
 
 pct_inside
 
+
 ```
+
+## SFS
+
+To find SFS, we use the algorithm implemented by Laursen. We let $\beta = 0.5$, as the article describing the algorithm conclude it is preferable for $k>5$. The algorithm is run with $\varepsilon = 10^{-10}$ and $T=1000$, also based on the article.
+```{r, warning = F}
+
+dev1 = sampleSFS(P = fit$W, E = fit$H, maxIter = 10^5, beta = 0.5, check = 1000)
+
+prob.min = dev1$Pminimum
+prob.max = dev1$Pmaximum
+
+sig = rep(c(1:k), dev1$totalIter)
+mut <- c("C > A","C > G","C > T","T > A","T > C","T > G")
+sub = rep(mut, each = 16)
+
+dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), sub = sub, S = t(prob.min))
+datmin = reshape(dat1, varying = colnames(dat1)[-c(1,2)], direction = "long", v.names = "min")
+
+dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), S = t(prob.max))
+datmax = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
+
+data2 = merge(datmin, datmax, by = c("m", "time", "id"))
+data2$time <- factor(data2$time)
+
+data2$sub  <- factor(data2$sub, levels = names(sub_cols))
+sig_levels <- levels(data2$time)
+
+
+```
+
+```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
+
+# Mutational signatures
+
+ylim_df <- data2 %>%
+  group_by(time) %>%
+  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
+  mutate(ytop  = ymax * 1.05,
+         label = paste("Signature", time))
+
+grid_df <- ylim_df %>%
+  rowwise() %>%
+  mutate(yb = list({
+    rng <- c(-0.05 * ymax, 1.05 * ymax)
+    equal_breaks(n = 3, s = 0.2)(rng)
+  })) %>%
+  tidyr::unnest(yb) %>%
+  ungroup()
+
+panel_df <- expand.grid(sub  = factor(names(sub_cols), levels = names(sub_cols)),
+                        time = factor(sig_levels, levels = sig_levels))
+
+label_df <- ylim_df %>%
+  mutate(sub = factor("T > G", levels = names(sub_cols)),
+         m = levels(data2$m)[length(levels(data2$m))])
+
+g1 <- ggplot(data2, aes(x = m, y = min)) +
+  geom_rect(data = panel_df, inherit.aes = FALSE,
+            aes(fill = sub),
+            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+  scale_fill_manual(values = bg_cols) +
+  geom_hline(data = grid_df, aes(yintercept = yb),
+             colour = "grey75", linewidth = 0.2) +
+  geom_bar(aes(x = m, y = max), stat = "identity", width = 0.5, fill = "dodgerblue4") +
+  geom_bar(stat = "identity", width = 0.5, fill = "grey70") +
+  geom_text(data = label_df, inherit.aes = FALSE,
+            aes(x = m, y = ytop, label = label),
+            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
+  facet_grid(rows = vars(time), cols = vars(sub),
+             scales = "free", switch = "x") +
+  theme_bw() +
+  theme(text = element_text(size = 10),
+        axis.text.x = element_blank(),
+        axis.text.y = element_text(size = 8),
+        axis.ticks = element_blank(),
+        legend.position = "none",
+        panel.grid = element_blank(),   
+        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
+        panel.spacing.x = unit(0, "line"),
+        panel.spacing.y = unit(0.4, "line"),
+        strip.background = element_blank(),
+        strip.text.y = element_blank(),
+        strip.placement = "outside",
+        strip.text.x = element_text(size = 10, face = "bold")) +
+  ylab("Probability") + xlab("Mutation types") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = equal_breaks(n = 3, s = 0.2),
+                     expand = c(0.05, 0))
+g1
+
+ggsave(filename = "Output/SFS_signatures_Lung_A.pdf", plot = g1, width = 7, height = 6)
+
+```
+
+
+
+
+```{r, fig.width = 7, fig.height = 3.3, fig.align = "center"}
+
+# Normalized Exposures
+
+prob.min = dev1$Eminimum%*%diag(1/colSums(dev1$E_lastCheckResults[1:k,]))
+prob.max = dev1$Emaximum%*%diag(1/colSums(dev1$E_lastCheckResults[1:k,]))
+dat1 = data.frame(m = factor(colSums(V), levels=unique(colSums(V))), S = t(prob.min))
+datmin = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "min")
+dat1 = data.frame(m = factor(colSums(V), levels=unique(colSums(V))),S = t(prob.max))
+datmax = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
+
+dat2 = merge(datmin,datmax, by = c("m","time","id"))
+dat2$time = factor(dat2$time)
+
+g2 = ggplot(dat2, aes(x = m, y = min)) +
+  geom_hline(yintercept = c(0, 0.5),
+             colour = "grey75", linewidth = 0.2) +
+  geom_bar(aes(x = m, y = max), stat = "identity", width = 0.4, fill = "dodgerblue4") +
+  geom_bar(stat = "identity", width = 0.4, fill = "grey70") +
+  facet_grid(cols = vars(time),
+             labeller = labeller(time = function(x) paste("Signature", x))) +
+  theme_bw() +
+  theme(text = element_text(size = 10),
+        axis.text.x = element_text(angle = 0, size = 8, hjust = 0.5),
+        axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        legend.position = "none",
+        panel.grid = element_blank(),
+        panel.background = element_rect(fill = "#F7F7F7", colour = NA),
+        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
+        strip.background = element_blank(),
+        strip.text.x = element_text(size = 8, face = "bold")) +
+  ylab("Probability") + xlab("Patients") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = c(0, 0.5)) +
+  coord_flip()
+
+g2
+
+ggsave(filename = "Output/SFS_exposures_Lung_A.pdf", plot = g2, width = 7, height = 3.3)
+
+```
+
+
+# Min-Vol KL-NMF
+We use this large SFS as a motivation for using Min-Vol to extract signatures.
+
+Based on the article MuSiCal, we let $\delta = 1$.
+
+## Regularization parameter ($\lambda$)
+To find the regularization parameter $\lambda$, we consider values for $\tilde\lambda$ on a logarithmic grid and for each of these, we compute the NMF and report the resulting KL-divergence. We apply the elbow method, to select $\tilde\lambda$.
+
+```{r}
+
+grid <- 10^seq(-10, 0.3, length.out = 30)
+
+lambda_tilde_grid <- tuning_lambda(V, k, grid = grid, seed = seed, delta = 1)
+
+# lambda_tilde_grid$table
+
+df <- data.frame(lambda_tilde = as.numeric(lambda_tilde_grid$table$lambda_tilde), divergence = as.numeric(lambda_tilde_grid$table$gkl))
+
+g0 <- ggplot(df, aes(x = lambda_tilde, y = divergence)) +
+  geom_line(linewidth = 1.1, colour = "#0072B2") +
+  geom_point(data = df[25, ], size = 4, shape = 1, colour = "black") +
+  geom_point(size = 1.5) +
+  scale_x_log10(breaks = scales::breaks_log(n = 7)) +
+  labs(
+    x = expression(tilde(lambda)),
+    y = "Generalized KL-divergence"
+  ) +
+  theme_gray(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0, size = 18, face = "plain"),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(hjust = 0.5, margin = margin(t = 8)),
+    axis.title.y = element_text(margin = margin(r = 8))
+  )
+
+g0
+ggsave(filename = "Output/tune_lambda_Lung_A.pdf", plot = g0, width = 7, height = 6)
+
+```
+
+We therefore use $\tilde\lambda=0.03343012$.
+
+## Fit
+
+This is used to now extract signatures with Min-Vol NMF.
+```{r}
+
+fit_min <- MINVOLNMF(V, k = k, seed = seed, tol = tol, maxiter = maxiter, lambda_tilde = lambda_tilde, delta = delta)
+
+```
+
+
+```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
+
+P <- fit_min$W
+k <- ncol(P)
+
+mut <- c("C > A","C > G","C > T","T > A","T > C","T > G")
+sub = rep(mut, each = 16)
+
+dat1 = data.frame(m = factor(rownames(V), levels = unique(rownames(V))), sub = sub, S = P)
+data2 = reshape(dat1, varying = colnames(dat1)[-c(1,2)], direction = "long", v.names = "max")
+data2$time <- factor(data2$time)
+
+data2$sub  <- factor(data2$sub, levels = names(sub_cols))
+sig_levels <- levels(data2$time)
+
+ylim_df <- data2 %>%
+  group_by(time) %>%
+  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
+  mutate(ytop  = ymax * 1.05,
+         label = paste("Signature", time))
+
+grid_df <- ylim_df %>%
+  rowwise() %>%
+  mutate(yb = list({
+    rng <- c(-0.05 * ymax, 1.05 * ymax)
+    equal_breaks(n = 3, s = 0.2)(rng)
+  })) %>%
+  tidyr::unnest(yb) %>%
+  ungroup()
+
+panel_df <- expand.grid(sub  = factor(names(sub_cols), levels = names(sub_cols)),
+                        time = factor(sig_levels, levels = sig_levels))
+
+label_df <- ylim_df %>%
+  mutate(sub = factor("T > G", levels = names(sub_cols)),
+         m   = levels(data2$m)[length(levels(data2$m))])
+
+
+
+
+g1 <- ggplot(data2, aes(x = m, y = max)) +
+  geom_rect(data = panel_df, inherit.aes = FALSE,
+            aes(fill = sub),
+            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+  scale_fill_manual(values = bg_cols_gray) +
+  geom_hline(data = grid_df, aes(yintercept = yb),
+             colour = "grey75", linewidth = 0.2) +
+  new_scale_fill() +                                  
+  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) +   
+  scale_fill_manual(values = sub_cols) +             
+  geom_text(data = label_df, inherit.aes = FALSE,
+            aes(x = m, y = ytop, label = label),
+            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
+  facet_grid(rows = vars(time), cols = vars(sub),
+             scales = "free", switch = "x") +
+  theme_bw() +
+  theme(text = element_text(size = 10),
+        axis.text.x = element_blank(),
+        axis.text.y = element_text(size = 8),
+        axis.ticks = element_blank(),
+        legend.position = "none",
+        panel.grid = element_blank(),
+        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
+        panel.spacing.x = unit(0, "line"),
+        panel.spacing.y = unit(0.4, "line"),
+        strip.background = element_blank(),
+        strip.text.y = element_blank(),
+        strip.placement = "outside",
+        strip.text.x = element_text(size = 10, face = "bold")) +
+  ylab("Probability") + xlab("Mutation types") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = equal_breaks(n = 3, s = 0.2),
+                     expand = c(0.05, 0))
+g1
+
+ggsave(filename = "Output/MinVolKLNMF_signatures_Lung_A.pdf", plot = g1, width = 7, height = 6)
+
+```
+
+```{r, fig.width = 7, fig.height = 3, fig.align = "center"}
+# Exposures
+E <- fit_min$H[1:k, ]
+E <- sweep(E, 2, colSums(E), "/") 
+
+dat1 = data.frame(m = factor(colSums(V), levels = unique(colSums(V))), S = t(E))
+dat2 = reshape(dat1, varying = colnames(dat1)[-1], direction = "long", v.names = "max")
+dat2$time = factor(dat2$time)
+
+g2 = ggplot(dat2, aes(x = m, y = max)) +
+  geom_hline(yintercept = c(0, 0.5),
+             colour = "grey75", linewidth = 0.2) +
+  geom_bar(aes(x = m, y = max), stat = "identity", width = 0.4, fill = "dodgerblue4") +
+  facet_grid(cols = vars(time),
+             labeller = labeller(time = function(x) paste("Signature", x))) +
+  theme_bw() +
+  theme(text = element_text(size = 10),
+        axis.text.x = element_text(angle = 0, size = 8, hjust = 0.5),
+        axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        legend.position = "none",
+        panel.grid = element_blank(),
+        panel.background = element_rect(fill = "#F7F7F7", colour = NA),
+        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
+        strip.background = element_blank(),
+        strip.text.x = element_text(size = 8, face = "bold")) +
+  ylab("Probability") + xlab("Patients") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = c(0, 0.5)) +
+  coord_flip()
+
+g2
+
+ggsave("Output/MinVolNMF_exposures_Lung_A.pdf", plot = g2, width = 7, height = 3)
+
+```
+
+
+
+# COSMIC data
+We want to look into how the extracted signatures match with the signatures from the COSMIC Mutational Signature catalogue. 
+
+```{r, warning = F, message = F}
+
+COSMIC <- read_tsv("Data/COSMIC_v3.6_SBS_GRCh37.txt")
+
+COSMIC_matrix <- COSMIC %>%
+  column_to_rownames(var = colnames(COSMIC)[1])
+
+X <- as.matrix(COSMIC_matrix)
+
+rn <- rownames(X)
+
+sub_type <- gsub(".*\\[(.*)\\].*", "\\1", rn)
+left_base  <- substr(rn, 1, 1)
+right_base <- substr(rn, nchar(rn), nchar(rn))
+
+sub_order  <- c("C>A", "C>G", "C>T", "T>A", "T>C", "T>G")
+base_order <- c("A", "C", "G", "T")
+
+ord <- order(
+  match(sub_type, sub_order),
+  match(left_base, base_order),
+  match(right_base, base_order)
+)
+
+X_sorted <- X[ord, , drop = FALSE]
+
+```
+
+We start with a plot of the some of the signatures.
+```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
+
+valgte_sigs <- c("SBS1", "SBS2", "SBS4", "SBS5", "SBS13", "SBS40a", "SBS40b", "SBS40c")
+P_cosmic <- X[, valgte_sigs, drop = FALSE]
+
+raw_sub <- gsub(".*\\[(.*)\\].*", "\\1", rownames(P_cosmic))
+formatted_sub <- gsub(">", " > ", raw_sub)
+
+ord <- order(factor(formatted_sub, levels = names(sub_cols)), rownames(P_cosmic))
+P_cosmic <- P_cosmic[ord, , drop = FALSE]
+formatted_sub <- formatted_sub[ord]
+
+data2 <- as.data.frame(P_cosmic) %>%
+  mutate(
+    m = factor(rownames(P_cosmic), levels = unique(rownames(P_cosmic))),
+    sub = factor(formatted_sub, levels = names(sub_cols))
+  ) %>%
+  pivot_longer(
+    cols = all_of(valgte_sigs),
+    names_to = "sig",
+    values_to = "max"
+  ) %>%
+  mutate(sig = factor(sig, levels = valgte_sigs))
+
+ylim_df <- data2 %>%
+  group_by(sig) %>%
+  summarise(ymax = max(max, na.rm = TRUE), .groups = "drop") %>%
+  mutate(
+    ytop  = ymax * 1.05,
+    label = as.character(sig) # Viser nu "SBS1", "SBS2" osv. i stedet for "Signature 1"
+  )
+
+grid_df <- ylim_df %>%
+  rowwise() %>%
+  mutate(yb = list({
+    rng <- c(-0.05 * ymax, 1.05 * ymax)
+    equal_breaks(n = 3, s = 0.2)(rng)
+  })) %>%
+  tidyr::unnest(yb) %>%
+  ungroup()
+
+panel_df <- expand.grid(
+  sub = factor(names(sub_cols), levels = names(sub_cols)),
+  sig = factor(valgte_sigs, levels = valgte_sigs)
+)
+
+label_df <- ylim_df %>%
+  mutate(
+    sub = factor("T > G", levels = names(sub_cols)),
+    m   = levels(data2$m)[length(levels(data2$m))]
+  )
+
+g_cosmic <- ggplot(data2, aes(x = m, y = max)) +
+  geom_rect(data = panel_df, inherit.aes = FALSE,
+            aes(fill = sub),
+            xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+  scale_fill_manual(values = bg_cols_gray) +
+  geom_hline(data = grid_df, aes(yintercept = yb),
+             colour = "grey75", linewidth = 0.2) +
+  new_scale_fill() +                                          # <- ny fill-skala til søjlerne
+  geom_bar(aes(fill = sub), stat = "identity", width = 0.5) + # <- fill efter mutationstype
+  scale_fill_manual(values = sub_cols) +                      # <- søjlefarverne
+  geom_text(data = label_df, inherit.aes = FALSE,
+            aes(x = m, y = ytop, label = label),
+            hjust = 1, vjust = 1.4, fontface = "bold", size = 3.2) +
+  facet_grid(rows = vars(sig), cols = vars(sub),
+             scales = "free", switch = "x") +
+  theme_bw() +
+  theme(text = element_text(size = 10),
+        axis.text.x = element_blank(),
+        axis.text.y = element_text(size = 8),
+        axis.ticks = element_blank(),
+        legend.position = "none",
+        panel.grid = element_blank(),
+        panel.border = element_rect(colour = "grey75", fill = NA, linewidth = 0.2),
+        panel.spacing.x = unit(0, "line"),
+        panel.spacing.y = unit(0.4, "line"),
+        strip.background = element_blank(),
+        strip.text.y = element_blank(),
+        strip.placement = "outside",
+        strip.text.x = element_text(size = 10, face = "bold")) +
+  ylab("Probability") + xlab("Mutation types") +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     breaks = equal_breaks(n = 3, s = 0.2),
+                     expand = c(0.05, 0))
+
+g_cosmic
+
+ggsave(filename = "Output/COSMIC_signatures.pdf", plot = g_cosmic, width = 7, height = 6)
+
+
+```
+
+## Match with signatures from COSMIC
+
+We list the best matches for both KL-NMF and Min-Vol NMF.
+
+### KL-NMF
+
+```{r}
+
+W <- fit$W
+
+match_nmf <- signature.match(X_sorted,W)
+
+oversigt <- data.frame(
+  signature = seq_along(match_nmf$best_match),
+  matches  = sapply(match_nmf$above_tol, function(d) {
+    if (is.null(d)) return(NA_character_)
+    d <- d[order(-d$cosine_sim), ]
+    paste0(d$cosmic_name, " (", round(d$cosine_sim, 3), ")", collapse = ", ")
+  })
+)
+
+knitr::kable(oversigt,
+             row.names = FALSE,
+             col.names = c("Signature", "COSMIC matches (cosine similarity)"),
+             align = c("c", "l"))
+
+```
+
+### Min-Vol KL-NMF
+
+```{r}
+
+W <- fit_min$W
+
+match_minnmf <- signature.match(X_sorted,W)
+
+oversigt <- data.frame(
+  signature = seq_along(match_minnmf$best_match),
+  matches  = sapply(match_minnmf$above_tol, function(d) {
+    if (is.null(d)) return(NA_character_)
+    d <- d[order(-d$cosine_sim), ]
+    paste0(d$cosmic_name, " (", round(d$cosine_sim, 3), ")", collapse = ", ")
+  })
+)
+
+knitr::kable(oversigt,
+             row.names = FALSE,
+             col.names = c("Signature", "COSMIC matches (cosine similarity)"),
+             align = c("c", "l"))
+
+```
+
+
+```{r, warning = F, fig.width = 4.5, fig.height = 6, fig.align = "center"}
+# 1. Rå data for KL-NMF
+kl_lines <- c(
+  "1\tSBS4 (0.991), SBS100 (0.931), SBS95 (0.863), SBS94 (0.863), SBS8 (0.83), SBS45 (0.818), SBS29 (0.761), SBS18 (0.737), SBS35 (0.712)",
+  "2\tSBS100 (0.967), SBS4 (0.915), SBS95 (0.883), SBS18 (0.842), SBS29 (0.831), SBS8 (0.811), SBS36 (0.747), SBS94 (0.74)",
+  "3\tSBS4 (0.963), SBS100 (0.958), SBS95 (0.901), SBS29 (0.82), SBS94 (0.806), SBS8 (0.803), SBS18 (0.795), SBS45 (0.736)",
+  "4\tSBS100 (0.842), SBS3 (0.839), SBS95 (0.784), SBS40a (0.771), SBS4 (0.75), SBS8 (0.746), SBS89 (0.744), SBS94 (0.735), SBS18 (0.712), SBS29 (0.703)",
+  "5\tSBS2 (0.758)",
+  "6\tSBS92 (0.854), SBS5 (0.844), SBS40c (0.834), SBS12 (0.788), SBS37 (0.784), SBS22c (0.753), SBS3 (0.753), SBS26 (0.752), SBS25 (0.711), SBS101 (0.709), SBS46 (0.707), SBS108 (0.704)",
+  "7\tSBS40c (0.851), SBS3 (0.845), SBS5 (0.834), SBS109 (0.806), SBS92 (0.804), SBS25 (0.801), SBS89 (0.748), SBS40a (0.743), SBS40b (0.719)",
+  "8\tSBS40a (0.789), SBS3 (0.774), SBS100 (0.75), SBS94 (0.742), SBS95 (0.738), SBS40b (0.725), SBS109 (0.72), SBS4 (0.717), SBS8 (0.716), SBS40c (0.708)",
+  "9\tSBS102 (0.775), SBS6 (0.739), SBS111 (0.734), SBS1 (0.706), SBS5 (0.704)"
+)
+
+# 2. Rå data for Min-Vol KL-NMF
+minvol_lines <- c(
+  "1\tSBS100 (0.99), SBS4 (0.964), SBS95 (0.905), SBS29 (0.837), SBS18 (0.828), SBS8 (0.818), SBS94 (0.793), SBS45 (0.757), SBS36 (0.739)",
+  "2\tSBS4 (0.9), SBS94 (0.882), SBS100 (0.799), SBS3 (0.798), SBS95 (0.787), SBS8 (0.784), SBS35 (0.754), SBS40a (0.743), SBS89 (0.723), SBS40c (0.71)",
+  "3\tSBS5 (0.881), SBS92 (0.875), SBS40a (0.835), SBS40c (0.834), SBS3 (0.825), SBS109 (0.78), SBS22c (0.773), SBS89 (0.76), SBS25 (0.729)",
+  "4\tSBS2 (0.749)",
+  "5\tSBS40c (0.889), SBS5 (0.882), SBS3 (0.835), SBS92 (0.834), SBS40a (0.798), SBS109 (0.782), SBS25 (0.748), SBS94 (0.731), SBS22c (0.726), SBS40b (0.721), SBS89 (0.719), SBS37 (0.703)",
+  "6\tSBS3 (0.838), SBS109 (0.81), SBS25 (0.788), SBS89 (0.777), SBS94 (0.776), SBS40c (0.753), SBS8 (0.741), SBS5 (0.701)",
+  "7\tSBS3 (0.916), SBS40a (0.847), SBS40c (0.836), SBS5 (0.816), SBS109 (0.791), SBS89 (0.79), SBS40b (0.772), SBS39 (0.762), SBS92 (0.722), SBS94 (0.717)",
+  "8\tSBS40a (0.815), SBS40c (0.809), SBS3 (0.796), SBS109 (0.796), SBS5 (0.774), SBS40b (0.769), SBS94 (0.711)",
+  "9\tSBS102 (0.794), SBS111 (0.775), SBS40a (0.769), SBS5 (0.767), SBS40c (0.723)"
+)
+
+parse_sigs_gt08 <- function(lines) {
+  tibble(line = lines) %>%
+    separate_wider_delim(line, delim = "\t", names = c("signature_id", "matches")) %>%
+    separate_longer_delim(matches, delim = ", ") %>%
+    mutate(
+      signature_id = as.character(signature_id),
+      cosmic_sig = str_extract(matches, "^[^ ]+"),
+      cosine = as.numeric(str_extract(matches, "(?<=\\()[0-9.]+(?=\\))"))
+    ) %>%
+    filter(cosine >= 0.749) %>%
+    select(signature_id, cosmic_sig, cosine)
+}
+
+df_kl <- parse_sigs_gt08(kl_lines)
+df_minvol <- parse_sigs_gt08(minvol_lines)
+
+# Signaturer med cosine > 0.8 i mindst ét af datasættene, sorteret numerisk
+sigs_gt08 <- c(df_kl$cosmic_sig, df_minvol$cosmic_sig) %>%
+  unique() %>%
+  tibble(cosmic_sig = .) %>%
+  mutate(
+    num_part = as.integer(str_match(cosmic_sig, "^SBS(\\d+)")[, 2]),
+    suf_part = replace_na(str_match(cosmic_sig, "^SBS\\d+([A-Za-z]+)$")[, 2], "")
+  ) %>%
+  arrange(num_part, suf_part) %>%
+  pull(cosmic_sig)
+
+complete_heatmap_df <- function(df) {
+  df %>%
+    complete(
+      signature_id = as.character(1:9),
+      cosmic_sig = sigs_gt08
+    ) %>%
+    mutate(
+      signature_id = factor(signature_id, levels = as.character(1:9)),
+      cosmic_sig = fct_rev(factor(cosmic_sig, levels = sigs_gt08)),
+      label_txt = if_else(is.na(cosine), "–", sprintf("%.2f", cosine))
+    )
+}
+
+hm_kl <- complete_heatmap_df(df_kl)
+hm_minvol <- complete_heatmap_df(df_minvol)
+
+plot_sig_heatmap <- function(data) {
+  ggplot(data, aes(x = signature_id, y = cosmic_sig, fill = cosine)) +
+    geom_tile(color = "white", linewidth = 0.5, show.legend = FALSE) +
+    geom_text(aes(label = label_txt), size = 2.6, color = "black") +
+    scale_fill_gradient(
+      low = "aliceblue",
+      high = "dodgerblue4",
+      limits = c(0.70, 1.00),
+      na.value = "grey95",
+      name = "Cosine\nsimilarity"
+    ) +
+    labs(
+      x = "Signature",
+      y = "COSMIC Signature"
+    ) +
+    theme_minimal(base_size = 10) +
+    theme(
+      panel.grid = element_blank(),
+      axis.text.y = element_text(size = 10),
+      plot.title = element_text(face = "bold")
+    )
+}
+
+p_kl <- plot_sig_heatmap(hm_kl)
+p_minvol <- plot_sig_heatmap(hm_minvol)
+
+p_kl
+p_minvol
+
+ggsave(filename = "Output/KLNMF_heatmap.pdf", plot = p_kl, width = 4.5, height = 6)
+ggsave(filename = "Output/MinVolNMF_heatmap.pdf", plot = p_minvol, width = 4.5, height = 6)
+
+```
+
+```{r}
+
+W1 <- fit$W
+W2 <- fit_min$W
+
+matching <- signature.compare(W1,W2)
+
+matching
+
+
+```
+
+
 
 
