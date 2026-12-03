@@ -834,31 +834,19 @@ knitr::kable(oversigt,
 
 
 ```{r, warning = F, fig.width = 4.5, fig.height = 6, fig.align = "center"}
-# 1. Rå data for KL-NMF
-kl_lines <- c(
-  "1\tSBS4 (0.991), SBS100 (0.931), SBS95 (0.863), SBS94 (0.863), SBS8 (0.83), SBS45 (0.818), SBS29 (0.761), SBS18 (0.737), SBS35 (0.712)",
-  "2\tSBS100 (0.967), SBS4 (0.915), SBS95 (0.883), SBS18 (0.842), SBS29 (0.831), SBS8 (0.811), SBS36 (0.747), SBS94 (0.74)",
-  "3\tSBS4 (0.963), SBS100 (0.958), SBS95 (0.901), SBS29 (0.82), SBS94 (0.806), SBS8 (0.803), SBS18 (0.795), SBS45 (0.736)",
-  "4\tSBS100 (0.842), SBS3 (0.839), SBS95 (0.784), SBS40a (0.771), SBS4 (0.75), SBS8 (0.746), SBS89 (0.744), SBS94 (0.735), SBS18 (0.712), SBS29 (0.703)",
-  "5\tSBS2 (0.758)",
-  "6\tSBS92 (0.854), SBS5 (0.844), SBS40c (0.834), SBS12 (0.788), SBS37 (0.784), SBS22c (0.753), SBS3 (0.753), SBS26 (0.752), SBS25 (0.711), SBS101 (0.709), SBS46 (0.707), SBS108 (0.704)",
-  "7\tSBS40c (0.851), SBS3 (0.845), SBS5 (0.834), SBS109 (0.806), SBS92 (0.804), SBS25 (0.801), SBS89 (0.748), SBS40a (0.743), SBS40b (0.719)",
-  "8\tSBS40a (0.789), SBS3 (0.774), SBS100 (0.75), SBS94 (0.742), SBS95 (0.738), SBS40b (0.725), SBS109 (0.72), SBS4 (0.717), SBS8 (0.716), SBS40c (0.708)",
-  "9\tSBS102 (0.775), SBS6 (0.739), SBS111 (0.734), SBS1 (0.706), SBS5 (0.704)"
-)
 
-# 2. Rå data for Min-Vol KL-NMF
-minvol_lines <- c(
-  "1\tSBS100 (0.99), SBS4 (0.964), SBS95 (0.905), SBS29 (0.837), SBS18 (0.828), SBS8 (0.818), SBS94 (0.793), SBS45 (0.757), SBS36 (0.739)",
-  "2\tSBS4 (0.9), SBS94 (0.882), SBS100 (0.799), SBS3 (0.798), SBS95 (0.787), SBS8 (0.784), SBS35 (0.754), SBS40a (0.743), SBS89 (0.723), SBS40c (0.71)",
-  "3\tSBS5 (0.881), SBS92 (0.875), SBS40a (0.835), SBS40c (0.834), SBS3 (0.825), SBS109 (0.78), SBS22c (0.773), SBS89 (0.76), SBS25 (0.729)",
-  "4\tSBS2 (0.749)",
-  "5\tSBS40c (0.889), SBS5 (0.882), SBS3 (0.835), SBS92 (0.834), SBS40a (0.798), SBS109 (0.782), SBS25 (0.748), SBS94 (0.731), SBS22c (0.726), SBS40b (0.721), SBS89 (0.719), SBS37 (0.703)",
-  "6\tSBS3 (0.838), SBS109 (0.81), SBS25 (0.788), SBS89 (0.777), SBS94 (0.776), SBS40c (0.753), SBS8 (0.741), SBS5 (0.701)",
-  "7\tSBS3 (0.916), SBS40a (0.847), SBS40c (0.836), SBS5 (0.816), SBS109 (0.791), SBS89 (0.79), SBS40b (0.772), SBS39 (0.762), SBS92 (0.722), SBS94 (0.717)",
-  "8\tSBS40a (0.815), SBS40c (0.809), SBS3 (0.796), SBS109 (0.796), SBS5 (0.774), SBS40b (0.769), SBS94 (0.711)",
-  "9\tSBS102 (0.794), SBS111 (0.775), SBS40a (0.769), SBS5 (0.767), SBS40c (0.723)"
-)
+format_match_lines <- function(match_obj) {
+  matches_vec <- sapply(match_obj$above_tol, function(d) {
+    if (is.null(d) || nrow(d) == 0) return("")
+    d <- d[order(-d$cosine_sim), , drop = FALSE]
+    paste0(d$cosmic_name, " (", round(d$cosine_sim, 3), ")", collapse = ", ")
+  })
+
+  paste0(seq_along(matches_vec), "\t", matches_vec)
+}
+
+kl_lines <- format_match_lines(match_nmf)
+minvol_lines <- format_match_lines(match_minnmf)
 
 parse_sigs_gt08 <- function(lines) {
   tibble(line = lines) %>%
@@ -937,7 +925,7 @@ ggsave(filename = "Output/MinVolNMF_heatmap.pdf", plot = p_minvol, width = 4.5, 
 
 ```
 
-```{r}
+```{r, warning = F, fig.width = 4.5, fig.height = 4.5, fig.align = "center"}
 
 W1 <- fit$W
 W2 <- fit_min$W
@@ -946,6 +934,44 @@ matching <- signature.compare(W1,W2)
 
 matching
 
+distmat <- matching$distmat
+
+df_dist <- as.data.frame(distmat) %>%
+  setNames(as.character(1:ncol(.))) %>%
+  mutate(w1 = factor(1:nrow(.), levels = rev(1:nrow(.)))) %>%
+  pivot_longer(-w1, names_to = "w2", values_to = "cosine") %>%
+  mutate(
+    w2 = factor(w2, levels = as.character(1:9)),
+    fill_val = if_else(cosine > 0.8, cosine, NA_real_),
+    label_txt = sprintf("%.2f", cosine)
+  )
+
+g1 <- ggplot(df_dist, aes(x = w2, y = w1, fill = fill_val)) +
+  geom_tile(color = "white", linewidth = 0.6, show.legend = FALSE) +
+  geom_text(
+    aes(label = label_txt),
+    size = 3,
+    color = if_else(df_dist$cosine > 0.8, "white", "grey40")
+  ) +
+  scale_fill_gradient(
+    low = "aliceblue",
+    high = "dodgerblue4",
+    limits = c(0.70, 1.00),
+    na.value = "grey96",
+    name = "Cosine\n(> 0.8)"
+  ) +
+  labs(
+    x = "Min-Vol NMF Signature",
+    y = "NMF Signature"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    panel.grid = element_blank()
+  )
+
+g1
+
+ggsave(filename = "Output/MinVolNMFandNMFMatch.pdf", plot = g1, width = 4.5, height = 4.5)
 
 ```
 
