@@ -10,7 +10,7 @@ The project compares Non-Negative Matrix Factorization (NMF) and Minimum-Volume 
 |---|---|
 | `Utils/` | All functions used in the R Markdown files below. |
 | `LungA.Rmd` | Full pipeline for the analysis of the Lung A. dataset: hyperparameter selection ($k$ and $\tilde \lambda$), NMF and Min-Vol NMF extraction, residual analysis, SFS approximation, and comparison with COSMIC signatures. |
-| `normalized_LungA.Rmd` | Full pipeline for the sensitivity analysis of Min-Vol NMF on the Lung A. dataset with patient profiles normalized to unit $l_1$-norm. |
+| `normalized_LungA.Rmd` | Full pipeline for the sensitivity analysis of Min-Vol NMF on the Lung A. dataset with patient profiles normalized to unit $\ell_1$-norm. |
 
 
 ## Data and Sources
