@@ -93,7 +93,7 @@ where $p$ is the number of parameters, $t$ is number of observations and $-\ell(
 
 ```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
 
-testk <- k.choice(trials = 4:15, seed = seed, V = V)
+testk <- k.choice(trials = 2:15, seed = seed, V = V)
 
 # testk$bicall
 
@@ -133,6 +133,9 @@ We then use NMF to extract the signatures.
 
 fit <- KLNMF(V, k = k, seed = seed, tol = tol, maxiter = maxiter)
 
+gklNMF <- fit$gkl
+
+gklNMF
 ```
 
 ```{r, warning = F, fig.width = 7, fig.height = 6, fig.align = "center"}
@@ -505,12 +508,12 @@ df <- data.frame(lambda_tilde = as.numeric(lambda_tilde_grid$table$lambda_tilde)
 
 g0 <- ggplot(df, aes(x = lambda_tilde, y = divergence)) +
   geom_line(linewidth = 1.1, colour = "#0072B2") +
-  geom_point(data = df[25, ], size = 4, shape = 1, colour = "black") +
+  geom_point(data = df[24, ], size = 4, shape = 1, colour = "black") +
   geom_point(size = 1.5) +
   scale_x_log10(breaks = scales::breaks_log(n = 7)) +
   labs(
     x = expression(tilde(lambda)),
-    y = "Generalized KL-divergence"
+    y = "KL-divergence"
   ) +
   theme_gray(base_size = 14) +
   theme(
@@ -533,6 +536,10 @@ This is used to now extract signatures with Min-Vol NMF.
 ```{r}
 
 fit_min <- MINVOLNMF(V, k = k, seed = seed, tol = tol, maxiter = maxiter, lambda_tilde = lambda_tilde, delta = delta)
+
+gklNMF_min <- fit_min$gkl
+
+gklNMF_min
 
 ```
 
@@ -666,6 +673,8 @@ COSMIC_matrix <- COSMIC %>%
   column_to_rownames(var = colnames(COSMIC)[1])
 
 X <- as.matrix(COSMIC_matrix)
+
+cosine(X[,"SBS5"],X[,"SBS40c"])
 
 rn <- rownames(X)
 
@@ -814,6 +823,7 @@ knitr::kable(oversigt,
 
 W <- fit_min$W
 
+
 match_minnmf <- signature.match(X_sorted,W)
 
 oversigt <- data.frame(
@@ -894,7 +904,7 @@ hm_minvol <- complete_heatmap_df(df_minvol)
 plot_sig_heatmap <- function(data) {
   ggplot(data, aes(x = signature_id, y = cosmic_sig, fill = cosine)) +
     geom_tile(color = "white", linewidth = 0.5, show.legend = FALSE) +
-    geom_text(aes(label = label_txt), size = 2.6, color = "black") +
+    geom_text(aes(label = label_txt), size = 3, color = "black") +
     scale_fill_gradient(
       low = "aliceblue",
       high = "dodgerblue4",
@@ -925,10 +935,14 @@ ggsave(filename = "Output/MinVolNMF_heatmap.pdf", plot = p_minvol, width = 4.5, 
 
 ```
 
-```{r, warning = F, fig.width = 4.5, fig.height = 4.5, fig.align = "center"}
+```{r, warning = F, fig.width = 4.5, fig.height = 3.5, fig.align = "center"}
 
 W1 <- fit$W
 W2 <- fit_min$W
+
+cosine(W1[,1],W1[,2])
+cosine(W1[,1],W1[,3])
+cosine(W1[,2],W1[,3])
 
 matching <- signature.compare(W1,W2)
 
@@ -947,17 +961,16 @@ df_dist <- as.data.frame(distmat) %>%
   )
 
 g1 <- ggplot(df_dist, aes(x = w2, y = w1, fill = fill_val)) +
-  geom_tile(color = "white", linewidth = 0.6, show.legend = FALSE) +
+  geom_tile(color = "white", linewidth = 0.5, show.legend = FALSE) +
   geom_text(
     aes(label = label_txt),
     size = 3,
-    color = if_else(df_dist$cosine > 0.8, "white", "grey40")
-  ) +
+    color = "black") +
   scale_fill_gradient(
     low = "aliceblue",
     high = "dodgerblue4",
     limits = c(0.70, 1.00),
-    na.value = "grey96",
+    na.value = "grey95",
     name = "Cosine\n(> 0.8)"
   ) +
   labs(
@@ -971,7 +984,7 @@ g1 <- ggplot(df_dist, aes(x = w2, y = w1, fill = fill_val)) +
 
 g1
 
-ggsave(filename = "Output/MinVolNMFandNMFMatch.pdf", plot = g1, width = 4.5, height = 4.5)
+ggsave(filename = "Output/MinVolNMFandNMFMatch.pdf", plot = g1, width = 4.5, height = 3.5)
 
 ```
 
