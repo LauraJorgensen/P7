@@ -547,7 +547,6 @@ knitr::kable(oversigt,
 
 W <- fit_min$W
 
-
 match_minnmf <- signature.match(X_sorted,W)
 
 oversigt <- data.frame(
@@ -566,6 +565,7 @@ knitr::kable(oversigt,
 
 ```
 
+### Heatmaps
 
 ```{r, warning = F, fig.width = 4.5, fig.height = 6, fig.align = "center"}
 
@@ -582,7 +582,7 @@ format_match_lines <- function(match_obj) {
 kl_lines <- format_match_lines(match_nmf)
 minvol_lines <- format_match_lines(match_minnmf)
 
-parse_sigs_gt08 <- function(lines) {
+parse_sigs_gt <- function(lines) {
   tibble(line = lines) %>%
     separate_wider_delim(line, delim = "\t", names = c("signature_id", "matches")) %>%
     separate_longer_delim(matches, delim = ", ") %>%
@@ -595,11 +595,10 @@ parse_sigs_gt08 <- function(lines) {
     select(signature_id, cosmic_sig, cosine)
 }
 
-df_kl <- parse_sigs_gt08(kl_lines)
-df_minvol <- parse_sigs_gt08(minvol_lines)
+df_kl <- parse_sigs_gt(kl_lines)
+df_minvol <- parse_sigs_gt(minvol_lines)
 
-# Signaturer med cosine > 0.8 i mindst ét af datasættene, sorteret numerisk
-sigs_gt08 <- c(df_kl$cosmic_sig, df_minvol$cosmic_sig) %>%
+sigs_gt <- c(df_kl$cosmic_sig, df_minvol$cosmic_sig) %>%
   unique() %>%
   tibble(cosmic_sig = .) %>%
   mutate(
@@ -613,11 +612,11 @@ complete_heatmap_df <- function(df) {
   df %>%
     complete(
       signature_id = as.character(1:9),
-      cosmic_sig = sigs_gt08
+      cosmic_sig = sigs_gt
     ) %>%
     mutate(
       signature_id = factor(signature_id, levels = as.character(1:9)),
-      cosmic_sig = fct_rev(factor(cosmic_sig, levels = sigs_gt08)),
+      cosmic_sig = fct_rev(factor(cosmic_sig, levels = sigs_gt)),
       label_txt = if_else(is.na(cosine), "–", sprintf("%.2f", cosine))
     )
 }
